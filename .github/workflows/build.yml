@@ -30,7 +30,7 @@ jobs:
           FILE="openwrt-imagebuilder-${VERSION}-x86-64.Linux-x86_64.tar.zst"
           wget -q "${BASE}/${FILE}"
           wget -q "${BASE}/sha256sums"
-          grep " ${FILE}\$" sha256sums | sha256sum -c -
+          grep "${FILE}\$" sha256sums | sha256sum -c -
           tar --zstd -xf "${FILE}"
 
       - name: 注入第三方 APK 源与签名公钥
