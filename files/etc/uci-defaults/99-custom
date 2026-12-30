@@ -1,0 +1,19 @@
+#!/bin/sh
+# 预置网络与系统配置（首次启动执行）
+
+uci set network.lan.ipaddr='192.168.99.2'
+uci set network.lan.netmask='255.255.255.0'
+uci set network.lan.ip6assign='60'
+
+uci set system.@system[0].hostname='openwrt'
+
+uci set luci.main.mediaurlbase='/luci-static/argon'
+
+uci commit network
+uci commit system
+uci commit luci
+
+# 空密码：清空 root 密码哈希
+sed -i 's/^root:[^:]*:/root::/' /etc/shadow
+
+exit 0
