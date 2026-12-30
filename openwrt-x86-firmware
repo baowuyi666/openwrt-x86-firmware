@@ -1,0 +1,84 @@
+name: Build OpenWrt 25.12.7 x86/64 UEFI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: 25.12.7
+      ROOTFS_SIZE_MB: 2048
+      FEED_URL: https://down.dllkids.xyz/openwrt-feed/25.12/x86_64/packages.adb
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd gzip wget openssl
+
+      - name: 下载并校验官方 ImageBuilder
+        run: |
+          BASE="https://downloads.openwrt.org/releases/${VERSION}/targets/x86/64"
+          FILE="openwrt-imagebuilder-${VERSION}-x86-64.Linux-x86_64.tar.zst"
+          wget -q "${BASE}/${FILE}"
+          wget -q "${BASE}/sha256sums"
+          grep " ${FILE}\$" sha256sums | sha256sum -c -
+          tar --zstd -xf "${FILE}"
+
+      - name: 注入第三方 APK 源与签名公钥
+        run: |
+          DIR="$(ls -d openwrt-imagebuilder-*/)"
+          if [ ! -f "${DIR}/repositories" ]; then
+            echo "ERROR: ImageBuilder repositories file not found" >&2
+            exit 1
+          fi
+          echo "${FEED_URL}" >> "${DIR}/repositories"
+          cp keys/dllkids-feed.pub.pem "${DIR}/keys/"
+          echo "--- repositories ---"
+          cat "${DIR}/repositories"
+          echo "--- keys ---"
+          ls -l "${DIR}/keys"
+
+      - name: 注入预置配置文件
+        run: |
+          DIR="$(ls -d openwrt-imagebuilder-*/)"
+          mkdir -p "${DIR}/files"
+          cp -r files/. "${DIR}/files/"
+          chmod 755 "${DIR}/files/etc/uci-defaults/"*
+
+      - name: 生成固件镜像
+        run: |
+          DIR="$(ls -d openwrt-imagebuilder-*/)"
+          cd "${DIR}"
+          PACKAGES="$(tr '\n' ' ' < ../config/packages.txt)"
+          echo "PACKAGES=${PACKAGES}"
+          make image PROFILE="generic" PACKAGES="${PACKAGES}" ROOTFS_PARTSIZE="${ROOTFS_SIZE_MB}" FILES="files"
+          cd bin/targets/x86/64
+          sha256sum *.img.gz > sha256sums-custom.txt
+          cat sha256sums-custom.txt
+
+      - name: 上传固件产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-25.12.7-x86-64-uefi
+          path: |
+            openwrt-imagebuilder-*/bin/targets/x86/64/*.img.gz
+            openwrt-imagebuilder-*/bin/targets/x86/64/sha256sums-custom.txt
+          if-no-files-found: error
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v25.12.7-x86-uefi-${{ github.run_number }}
+          name: OpenWrt 25.12.7 x86/64 UEFI 软路由固件
+          files: |
+            openwrt-imagebuilder-*/bin/targets/x86/64/*.img.gz
+            openwrt-imagebuilder-*/bin/targets/x86/64/sha256sums-custom.txt
